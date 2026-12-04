@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2021-2025 Intel Corporation
+ * Copyright (c) 2021-2026 Intel Corporation
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -161,7 +161,7 @@ inline std::string& update_div_guid_with_precise(
     std::string& guid,
     bool has_rounding = false) {
   const std::string_view div{"div"};
-  if (guid.rfind(div, 0) != 0) {
+  if (!guid.starts_with(div)) {
     // Not start with div, no update
     return guid;
   }
@@ -171,7 +171,7 @@ inline std::string& update_div_guid_with_precise(
     use_precise = GET_ENV_FLAG_NEW(PT_HPU_ENABLE_DIV_PRECISE);
   }
   const std::string_view div_precise{"div_precise"};
-  bool precise_used = (guid.rfind(div_precise, 0) == 0);
+  bool precise_used = guid.starts_with(div_precise);
   if (use_precise) {
     if (!precise_used) {
       guid = guid.replace(0, div.size(), div_precise);

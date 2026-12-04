@@ -16,6 +16,7 @@ import habana_frameworks.torch.internal._bridge_config_C as bc
 import pytest
 import torch
 import torch.nn.functional as F
+from habana_frameworks.torch.utils.version_checker import is_pytorch_older_than
 from test_utils import (
     compile_function_if_compile_mode,
 )
@@ -532,6 +533,66 @@ def test_leaf_slice_post_partition():
     assert torch.allclose(hpu_out.to("cpu"), ref_out, atol=0.001, rtol=0.001)
 
 
+@pytest.mark.skipif(is_pytorch_older_than("2.14"), reason="Leaf view graph outputs are exempted since torch 2.14")
+@pytest.mark.parametrize("attr", ["T", "mT", "H", "mH"])
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float32, torch.int32, torch.int64])
+def test_view_attr_graph_output_no_eager_fallback(attr, dtype):
+    """
+    Since torch 2.14 dynamo traces view attributes (e.g. x.T) as aten ops, so the
+    view of the input is returned straight from the graph. Its intentional
+    eagerization as a leaf view must not be reported as an eager fallback.
+    """
+
+    def fn(x):
+        return getattr(x, attr)
+
+    compiled_fn = compile_function_if_compile_mode(fn, options={"use_eager_fallback": False})
+
+    t = torch.arange(6).reshape(2, 3).to(dtype)
+
+    # cpu
+    ref_out = fn(t)
+
+    # hpu
+    hpu_out = compiled_fn(t.to("hpu"))
+
+    assert hpu_out.shape == ref_out.shape
+    assert hpu_out.stride() == ref_out.stride()
+    assert torch.equal(hpu_out.to("cpu"), ref_out)
+
+
+@pytest.mark.skipif(is_pytorch_older_than("2.14"), reason="Leaf view graph outputs are exempted since torch 2.14")
+@pytest.mark.parametrize(
+    "fn",
+    [
+        lambda x: x.mT.unsqueeze(0),
+        lambda x: x.permute(2, 0, 1)[0],
+        lambda x: x.permute(2, 0, 1).split(2)[0],
+    ],
+    ids=["mT_unsqueeze", "permute_select", "permute_split_getitem"],
+)
+@pytest.mark.parametrize("dtype", [torch.float32, torch.int64])
+def test_view_chain_graph_output_no_eager_fallback(fn, dtype):
+    """
+    A chain of views of the input returned from the graph is eagerized as a whole,
+    so a view in the middle of the chain that requires a fallback (e.g. int64 permute)
+    must not be reported as an eager fallback either.
+    """
+    compiled_fn = compile_function_if_compile_mode(fn, options={"use_eager_fallback": False})
+
+    t = torch.arange(24).reshape(2, 3, 4).to(dtype)
+
+    # cpu
+    ref_out = fn(t)
+
+    # hpu
+    hpu_out = compiled_fn(t.to("hpu"))
+
+    assert hpu_out.shape == ref_out.shape
+    assert hpu_out.stride() == ref_out.stride()
+    assert torch.equal(hpu_out.to("cpu"), ref_out)
+
+
 @pytest.mark.skipif(
     not bc.get_pt_hpu_use_jit_fork(), reason="Those tests should only be executed when PT_HPU_USE_JIT_FORK == True"
 )
@@ -552,3 +613,31 @@ def test_view_dtype(shape, dtype):
     hres = compiled_fn(hx)
 
     assert torch.allclose(hres.cpu(), res, atol=0.001, rtol=0.001)
+
+
+@pytest.mark.skipif(is_pytorch_older_than("2.14"), reason="Leaf view graph outputs are exempted since torch 2.14")
+@pytest.mark.parametrize("dtype", [torch.float32, torch.int64])
+def test_multiple_view_chains_graph_output_no_eager_fallback(dtype):
+    """
+    Several independent view chains returned from the graph may be fused and batched into
+    a single batch_as_strided node, which must keep the eager fallback exemption.
+    """
+
+    def fn(x, y):
+        # Chains start from computed (HPU cluster) tensors so that they get fused into as_strided and batched.
+        a = x + 1
+        b = y * 2
+        return a.permute(2, 0, 1)[0], b.permute(2, 0, 1)[1], a.mT.unsqueeze(0)
+
+    compiled_fn = compile_function_if_compile_mode(fn, options={"use_eager_fallback": False})
+
+    x = torch.arange(24).reshape(2, 3, 4).to(dtype)
+    y = (torch.arange(24).reshape(2, 3, 4) + 1).to(dtype)
+
+    ref_outs = fn(x, y)
+    hpu_outs = compiled_fn(x.to("hpu"), y.to("hpu"))
+
+    for hpu_out, ref_out in zip(hpu_outs, ref_outs, strict=True):
+        assert hpu_out.shape == ref_out.shape
+        assert hpu_out.stride() == ref_out.stride()
+        assert torch.equal(hpu_out.to("cpu"), ref_out)

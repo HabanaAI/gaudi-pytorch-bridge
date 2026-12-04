@@ -17,9 +17,6 @@
     "plugin": {
         "cmd": "build_pytorch_tb_plugin --dist ${BUILD_TYPE_FLAG} ${CONFIGURE_FLAG} -j ${CPU_COUNT}"
     },
-    "gpu_migration": {
-        "cmd": "echo ${RELEASE_VERSION}.${RELEASE_BUILD_NUMBER} > ${GPU_MIGRATION_ROOT_PATH}/VERSION ; build_gpu_migration"
-    },
     "inc": {
         "cmd": "build_inc -w"
     },

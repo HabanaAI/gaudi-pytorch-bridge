@@ -357,7 +357,7 @@ target_include_directories(
 target_compile_definitions(habana_pytorch_backend_ops PUBLIC GENERIC_HELPERS)
 set_target_properties(
   habana_pytorch_backend_ops
-  PROPERTIES CXX_STANDARD 17
+  PROPERTIES CXX_STANDARD 20
              CXX_STANDARD_REQUIRED ON
              CXX_EXTENSIONS OFF)
 target_include_directories(habana_pytorch_backend_ops PRIVATE ${PROJECT_SOURCE_DIR}/pytorch_helpers ${CMAKE_BINARY_DIR})
@@ -426,7 +426,7 @@ target_include_directories(
 target_compile_definitions(habana_pytorch_frontend_ops PUBLIC GENERIC_HELPERS)
 set_target_properties(
   habana_pytorch_frontend_ops
-  PROPERTIES CXX_STANDARD 17
+  PROPERTIES CXX_STANDARD 20
              CXX_STANDARD_REQUIRED ON
              CXX_EXTENSIONS OFF)
 target_include_directories(habana_pytorch_frontend_ops PRIVATE ${PROJECT_SOURCE_DIR}/pytorch_helpers

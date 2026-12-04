@@ -1,5 +1,5 @@
 ###############################################################################
-# Copyright (c) 2021-2025 Intel Corporation
+# Copyright (c) 2021-2026 Intel Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,7 +13,6 @@
 # limitations under the License.
 ###############################################################################
 
-import habana_frameworks.torch.internal.bridge_config as bc
 import torch
 
 
@@ -84,7 +83,6 @@ def test_fork_rng():
     assert torch.equal(rng_state_2, rng_state_1)
 
     # fork_rng shouldn't restore rng_state after its scope with device_type != "hpu"
-    # unless GPU Migration is used, in which case fork_rng should restore rng_state
     with torch.random.fork_rng(device_type="cuda"):
         torch.manual_seed(424242)
         rng_state_temp_2 = torch.hpu.get_rng_state()
@@ -94,7 +92,4 @@ def test_fork_rng():
 
     rng_state_3 = torch.hpu.get_rng_state()
     is_restored = torch.equal(rng_state_3, rng_state_temp_2)
-    if bc.get_pt_hpu_gpu_migration():
-        assert not is_restored
-    else:
-        assert is_restored
+    assert is_restored

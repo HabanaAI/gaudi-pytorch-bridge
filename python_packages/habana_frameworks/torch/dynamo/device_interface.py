@@ -19,6 +19,7 @@ from typing import Any
 import habana_frameworks.torch as htorch
 
 import torch
+from torch._dynamo.device_interface import DeviceInterface as _TorchDeviceInterface
 from torch.types import Device
 
 get_hpu_stream: Callable[[int], int] | None
@@ -29,7 +30,7 @@ caching_worker_device_properties: dict[str, Any] = {}
 caching_worker_current_devices: dict[str, int] = {}
 
 
-class DeviceInterface:
+class DeviceInterface(_TorchDeviceInterface):
     """
     This is a device runtime interface for registering to pytorch.
     """

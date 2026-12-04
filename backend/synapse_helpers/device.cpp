@@ -140,18 +140,8 @@ void CheckDynamicMinMaxPolicyOrder() {
   std::string max_policy_seq =
       GET_ENV_FLAG_NEW(PT_HPU_DYNAMIC_MAX_POLICY_ORDER);
 
-  bool min_check = min_policy_seq.size() >= MANDATE_POLICY_ORDER.size() &&
-      0 ==
-          min_policy_seq.compare(
-              min_policy_seq.size() - MANDATE_POLICY_ORDER.size(),
-              MANDATE_POLICY_ORDER.size(),
-              MANDATE_POLICY_ORDER);
-  bool max_check = max_policy_seq.size() >= MANDATE_POLICY_ORDER.size() &&
-      0 ==
-          max_policy_seq.compare(
-              max_policy_seq.size() - MANDATE_POLICY_ORDER.size(),
-              MANDATE_POLICY_ORDER.size(),
-              MANDATE_POLICY_ORDER);
+  bool min_check = min_policy_seq.ends_with(MANDATE_POLICY_ORDER);
+  bool max_check = max_policy_seq.ends_with(MANDATE_POLICY_ORDER);
 
   if (!min_check) {
     PT_DYNAMIC_SHAPE_FATAL(

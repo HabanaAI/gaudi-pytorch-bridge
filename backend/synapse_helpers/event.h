@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2021-2025 Intel Corporation
+ * Copyright (c) 2021-2026 Intel Corporation
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -162,7 +162,7 @@ struct fmt::formatter<synapse_helpers::event> {
   }
 
   template <typename FormatContext>
-  auto format(synapse_helpers::event const& x, FormatContext& ctx) {
-    return format_to(ctx.out(), "{}", fmt::ptr(synEventHandle(x)));
+  auto format(synapse_helpers::event const& x, FormatContext& ctx) const {
+    return fmt::format_to(ctx.out(), "{}", fmt::ptr(synEventHandle(x)));
   }
 };

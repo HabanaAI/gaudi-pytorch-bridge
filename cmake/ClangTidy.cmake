@@ -1,5 +1,5 @@
 ###############################################################################
-# Copyright (c) 2025 Intel Corporation
+# Copyright (c) 2025-2026 Intel Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -50,6 +50,13 @@ if(CLANG_TIDY)
     message(STATUS "Enabling Clang-Tidy autofixes")
     list(APPEND CLANG_TIDY --fix-errors --fix-notes)
   endif()
+
+  # clang-tidy defines __clang_analyzer__, which makes fmt (>= 12, bundled with torch) expand
+  # FMT_COMPILE()/FMT_STRING() to the raw string literal. Under C++20 fmt then enables consteval
+  # format-string checking, and hl_logger's runtime format-string parameter (hllog.inl) can no
+  # longer satisfy the consteval fmt::fstring constructor. The regular compiler build is unaffected,
+  # so keep compile-time checks there and disable them only for the analysis pass.
+  list(APPEND CLANG_TIDY --extra-arg=-DFMT_USE_CONSTEVAL=0)
 
   set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY}")
 else()

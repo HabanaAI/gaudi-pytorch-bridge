@@ -76,7 +76,7 @@ struct EngineType {
         "**NIC ",
     };
     for (int i = 0; i < (int)engines_of_interest.size(); i++) {
-      if (name.find(engines_of_interest[i]) == 0) {
+      if (name.starts_with(engines_of_interest[i])) {
         return i;
       }
     }
@@ -92,7 +92,7 @@ struct EngineType {
   static bool isTPC(const std::string_view name) {
     static std::vector<std::string> tpc_engines = {"**TPC ", "*TPC "};
     for (size_t i = 0; i < tpc_engines.size(); i++) {
-      if (name.find(tpc_engines[i]) == 0) {
+      if (name.starts_with(tpc_engines[i])) {
         return true;
       }
     }
@@ -101,7 +101,7 @@ struct EngineType {
   static bool isMME(const std::string_view name) {
     static std::vector<std::string> mme_engines = {"**MME ", "*MME "};
     for (int i = 0; i < (int)mme_engines.size(); i++) {
-      if (name.find(mme_engines[i]) == 0) {
+      if (name.starts_with(mme_engines[i])) {
         return true;
       }
     }
@@ -421,10 +421,10 @@ ActivityType HpuTraceParser::getActivityType(const synTraceEvent* events_ptr) {
   if (isEventKernel(events_ptr)) {
     return ActivityType::KERNEL;
   }
-  if (name.find("memcpy") == 0) {
+  if (name.starts_with("memcpy")) {
     return ActivityType::MEMCPY;
   }
-  if (name.find("memset") == 0) {
+  if (name.starts_with("memset")) {
     return ActivityType::MEMSET;
   }
   return ActivityType::RUNTIME;

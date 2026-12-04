@@ -91,6 +91,10 @@ Checks: '*,
  -modernize-avoid-c-arrays,
  -modernize-deprecated-ios-base-aliases,
  -modernize-replace-auto-ptr,
+ -modernize-use-designated-initializers,
+ -modernize-use-integer-sign-comparison,
+ -modernize-use-ranges,
+ -modernize-use-std-format,
  -modernize-use-trailing-return-type,
  -performance-avoid-endl,
  -readability-container-contains,
@@ -104,6 +108,10 @@ Checks: '*,
 # -misc-no-recursion,                                   # Recursion is idiomatic in compiler/IR/graph traversal code
 # -modernize-deprecated-ios-base-aliases,               # unpractical
 # -modernize-replace-auto-ptr,                          # C++17 does not allow auto_ptr at all
+# -modernize-use-designated-initializers,               # C++20+ only; ~1000 sites, mostly NodeAttr/NodeOutputAttr and third-party aggregates
+# -modernize-use-integer-sign-comparison,               # C++20+ only; wants std::cmp_* at ~70 size()/int64_t comparisons
+# -modernize-use-ranges,                                # C++20+ only; ~200 sites, to be migrated incrementally
+# -modernize-use-std-format,                            # C++20+ only; project formats with fmt, not std::format
 # -modernize-use-trailing-return-type,                  # unpractical
 # -performance-avoid-endl,                              # unpractical
 # -readability-container-contains,                      # C++20+ only

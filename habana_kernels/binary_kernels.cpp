@@ -99,8 +99,7 @@ bool habana::BinaryOperator::MaybeMultiplyWithBool(
   // This change is done as an WA to avoid any script change
   // as a part of <https://jira.habana-labs.com/browse/SW-48605>
   HABANA_ASSERT(
-      guid_.substr(0, 4) == "mult",
-      "MaybeMultiplyWithBool supports only mult op");
+      guid_.starts_with("mult"), "MaybeMultiplyWithBool supports only mult op");
   if ((arg1.scalar_type() == c10::ScalarType::Bool || is_arg1_integral) &&
       (arg2.scalar_type() == c10::ScalarType::Bool || is_arg2_integral) &&
       !(is_arg1_integral && is_arg2_integral)) {
@@ -247,7 +246,7 @@ void habana::BinaryOperator::AllocateAndAddSynapseNode(
   Tensor arg1 = inputs[0].toTensor();
   Tensor arg2 = inputs[1].toTensor();
 
-  if (guid_.substr(0, 4) == "mult") {
+  if (guid_.starts_with("mult")) {
     auto was_bool_mult =
         MaybeMultiplyWithBool(graph, inputs, output_metadata.at(0));
     if (was_bool_mult) {

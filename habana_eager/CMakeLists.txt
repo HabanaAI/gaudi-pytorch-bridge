@@ -1,5 +1,5 @@
 ###############################################################################
-# Copyright (c) 2021-2025 Intel Corporation
+# Copyright (c) 2021-2026 Intel Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -109,7 +109,7 @@ target_include_directories(
 target_compile_definitions(habana_pytorch2_frontend PUBLIC GENERIC_HELPERS)
 set_target_properties(
   habana_pytorch2_frontend
-  PROPERTIES CXX_STANDARD 17
+  PROPERTIES CXX_STANDARD 20
              CXX_STANDARD_REQUIRED ON
              CXX_EXTENSIONS OFF)
 target_include_directories(habana_pytorch2_frontend PRIVATE ${PROJECT_SOURCE_DIR}/pytorch_helpers)

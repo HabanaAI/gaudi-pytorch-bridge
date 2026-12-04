@@ -1,5 +1,5 @@
 ###############################################################################
-# Copyright (c) 2021-2025 Intel Corporation
+# Copyright (c) 2021-2026 Intel Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -25,7 +25,7 @@ add_habana_library(
   recipe_cache_config.cpp
   const_section.cpp)
 
-target_compile_features(habana_serialization PUBLIC cxx_std_17)
+target_compile_features(habana_serialization PUBLIC cxx_std_20)
 
 target_include_directories(
   habana_serialization

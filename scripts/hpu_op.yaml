@@ -9166,7 +9166,7 @@ mixture_of_experts.int4:
   skip_slrg: true # Exception - int4
 
 mixture_of_experts.int4_fused_weights:
-  custom_op_schema: "hpu::mixture_of_experts.int4_fused_weights(Tensor hidden_states, Tensor expert_routing_table, Tensor router_weights, Tensor[] w12, Tensor[] w3, Tensor[] d_scale_w12, Tensor[] d_scale_w3, Tensor[]? zero_point_w12, Tensor[]? zero_point_w3, *, bool permuted_weights, str activation, int experts_min, int experts_max, bool is_signed, int chunk_size=0, int total_experts=0) -> Tensor"
+  custom_op_schema: "hpu::mixture_of_experts.int4_fused_weights(Tensor hidden_states, Tensor expert_routing_table, Tensor router_weights, Tensor[] w12, Tensor[] w3, Tensor[] d_scale_w12, Tensor[] d_scale_w3, Tensor[]? zero_point_w12, Tensor[]? zero_point_w3, *, bool permuted_weights, str activation, int experts_min, int experts_max, bool is_signed, bool is_gated=True, int chunk_size=0, int total_experts=0) -> Tensor"
   output_meta: MixtureOfExpertsFp8Meta
   op_backend: MixtureOfExpertsInt4BlockwiseQuantization
   frontend_blocklist: [eager]

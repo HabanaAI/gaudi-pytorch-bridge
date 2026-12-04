@@ -35,7 +35,7 @@ from habana_frameworks.torch.dynamo.debug_utils.visualization.graph_dumping impo
 from habana_frameworks.torch.utils.debug.dynamo_utils import FxGraphAnalyzer
 from habana_frameworks.torch.utils.debug.logger import LogLevel
 from habana_frameworks.torch.utils.internal import Timer
-from habana_frameworks.torch.utils.version_checker import is_pytorch_older_than
+from habana_frameworks.torch.utils.version_checker import is_pytorch_at_least, is_pytorch_older_than
 
 import torch
 import torch.fx
@@ -62,9 +62,6 @@ from ._helpers import (
 )
 from ._passes.batch_as_strided import batch_as_strided, group_batch_as_strided
 from ._passes.debug.insert_debug_nan_asserts import pass_insert_debug_nan_asserts
-
-if is_pytorch_older_than("2.13"):
-    from ._passes.fsdp2 import pass_remove_fsdp2_unsharded_param_graph_input_usage
 from ._passes.fuse_allreduce_calls import pass_fuse_collectives
 from ._passes.fuse_view_chains import pass_fuse_view_chains
 from ._passes.pattern_rewriter import pass_pattern_rewriter
@@ -1977,6 +1974,10 @@ def pass_eagerize_leaf_views(ctx: OptimizerContext) -> bool:
         if node.meta["pass_meta_color"] == "red":
             graph_changed = True
             node.meta["placement"] = "eager"
+            # Intentional placement, not an unsupported-op fallback; see pass_check_eager_fallbacks.
+            # Since torch 2.14 views of graph inputs can be returned straight from the graph.
+            if is_pytorch_at_least("2.14"):
+                node.meta["eager_leaf_view"] = True
             logger.debug(
                 f"{node._pretty_print_target(node.target)} fallback to eager due to being identified as leaf view node"
             )
@@ -2624,6 +2625,8 @@ def pass_check_eager_fallbacks(ctx: OptimizerContext):
                     "torch.ops.aten.alias.default",
                 }
                 and node._pretty_print_target(node.target) not in host_call_functions
+                # Leaf views are moved to eager on purpose to avoid returning views from HPU clusters.
+                and not node.meta.get("eager_leaf_view", False)
             ) and node.meta["placement"] == "eager":
                 eager_nodes.append(str(node) + ":" + node._pretty_print_target(node.target))  # noqa PERF401
         if not len(eager_nodes) == 0:

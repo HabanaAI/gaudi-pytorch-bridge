@@ -43,6 +43,9 @@ function(set_up_warnings target_name)
     target_compile_options(${target_name} PRIVATE -Wno-error=template-id-cdtor)
   endif()
 
+  # GCC reports a false positive in fmt's constexpr bigint code once fmt headers are compiled as C++20
+  target_compile_options(${target_name} PRIVATE -Wno-error=array-bounds)
+
   if(PROJECT_IS_TOP_LEVEL)
     target_compile_options(${target_name} PRIVATE -Werror -Werror=format-security)
   endif()
@@ -90,6 +93,41 @@ function(set_up_link_options target_name)
   target_link_options(${target_name} PRIVATE -Wl,-z,relro)
   # Enable Position Independent Execution as required by SDL
   target_link_options(${target_name} PRIVATE -pie)
+endfunction()
+
+function(link_libstdcxx_nonshared target_name)
+  # gcc-toolset puts libstdc++ symbols newer than the system libstdc++.so.6 (e.g. std::__glibcxx_assert_fail,
+  # used by _GLIBCXX_ASSERTIONS) into the static archive libstdc++_nonshared.a, which is normally scanned at the
+  # end of the link line. If a shared library seen earlier exports the same symbol (the official PyPI
+  # libtorch_cpu.so does), the linker binds to it instead and the plugin fails to load with any other torch build.
+  # Scan the archive before all other libraries and keep its symbols local.
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    return()
+  endif()
+  execute_process(
+    COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=libstdc++_nonshared.a
+    OUTPUT_VARIABLE libstdcxx_nonshared
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(IS_ABSOLUTE "${libstdcxx_nonshared}" AND EXISTS "${libstdcxx_nonshared}")
+    target_link_libraries(${target_name} PRIVATE "${libstdcxx_nonshared}")
+    target_link_options(${target_name} PRIVATE -Wl,--exclude-libs,libstdc++_nonshared.a)
+
+    # If the archive provides the symbol, an undefined reference left in the library means the link order broke again
+    execute_process(
+      COMMAND ${CMAKE_NM} --defined-only "${libstdcxx_nonshared}"
+      OUTPUT_VARIABLE archive_symbols
+      ERROR_QUIET)
+    if(archive_symbols MATCHES "__glibcxx_assert_fail")
+      add_custom_command(
+        TARGET ${target_name}
+        POST_BUILD
+        COMMAND
+          sh -c
+          "undefined=$(${CMAKE_NM} -D --undefined-only \"$1\") || exit 1; if printf '%s\\n' \"$undefined\" | grep __glibcxx_assert_fail; then echo \"$1 imports __glibcxx_assert_fail instead of linking it from libstdc++_nonshared.a\" >&2; exit 1; fi"
+          sh $<TARGET_FILE:${target_name}>
+        VERBATIM)
+    endif()
+  endif()
 endfunction()
 
 function(enforce_hardening target_name)
@@ -183,6 +221,13 @@ function(add_habana_library target_name)
 
   elseif(NOT ${is_object} AND NOT ${is_interface})
     enforce_hardening(${target_name})
+  endif()
+
+  find_keyword(SHARED is_shared ${ARGN})
+  find_keyword(MODULE is_module ${ARGN})
+  if(${is_shared} OR ${is_module})
+    # Must run before the caller's target_link_libraries() so the archive precedes torch on the link line
+    link_libstdcxx_nonshared(${target_name})
   endif()
 endfunction()
 
