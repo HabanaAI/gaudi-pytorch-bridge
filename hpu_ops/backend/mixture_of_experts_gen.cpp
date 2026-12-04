@@ -1625,22 +1625,32 @@ void MixtureOfExpertsBiasMxfp4::AddNode(
 //   [9] zp_w1 [10] zp_w2 [11] zp_w3            (optional TensorLists, may be
 //   None) [12] permuted_weights [13] activation [14] experts_min [15]
 //   experts_max [16] is_signed [17] chunk_size [18] total_experts
-// Fused stack (size==16): w12,w3 | d_scale_w12,d_scale_w3 | zp_w12,zp_w3 | ...
+// Fused stack (size==17): w12,w3 | d_scale_w12,d_scale_w3 | zp_w12,zp_w3 |
+//   [9] permuted_weights ... [13] is_signed [14] is_gated [15] chunk_size
+//   [16] total_experts
+// Only the fused overload carries is_gated. is_gated=False selects non-gated
+// experts (e.g. Nemotron-H squared-ReLU): w12 is then the single I-wide
+// up-projection instead of cat(gate, up), and cguid computes w3(act(w12 x))
+// with no gate split or multiply (MOE_FLAGS_NON_GATED).
 void MixtureOfExpertsInt4BlockwiseQuantization::AddNode(
     sh::graph& graph,
     const at::Stack& stack) {
   const auto& hidden_states = stack.at(0).toTensor();
   const auto num_experts = stack.at(3).toTensorList().size();
-  // Fused (w12,w3) stack has 16 args; non-fused (w1,w2,w3) has 19. Detect by
+  // Fused (w12,w3) stack has 17 args; non-fused (w1,w2,w3) has 19. Detect by
   // size (the fixed operand at index 5 is a TensorList in both variants, so
   // isTensorList() cannot discriminate here). Optional zero-point lists always
   // occupy their slots (None when absent), so the size is deterministic.
-  const bool fused_weights = (stack.size() == 16);
+  const bool fused_weights = (stack.size() == 17);
   const size_t weights_per_expert = fused_weights ? 2 : 3;
   const size_t permuted_weights_idx = fused_weights ? 9 : 12;
   // is_signed sits two args after experts_max (permuted_weights_idx + 4):
   // ... permuted_weights, activation, experts_min, experts_max, is_signed ...
   const bool is_signed = stack.at(permuted_weights_idx + 4).toBool();
+  // is_gated directly follows is_signed, on the fused schema only; the
+  // non-fused slot there is chunk_size (an int), so it must not be read.
+  const bool is_gated =
+      fused_weights ? stack.at(permuted_weights_idx + 5).toBool() : true;
   const synDataType weight_syn_type =
       is_signed ? syn_type_int4 : syn_type_uint4;
 
@@ -1721,7 +1731,7 @@ void MixtureOfExpertsInt4BlockwiseQuantization::AddNode(
       false, /* first_gemm_measurement_mode */
       false, /* hybrid_mode */
       false, /* scaled_swiglu */
-      false, /* non_gated */
+      not is_gated, /* non_gated */
       static_cast<unsigned int>(
           stack.at(stack_size - 2).toInt()), /* chunk_size */
       static_cast<unsigned int>(

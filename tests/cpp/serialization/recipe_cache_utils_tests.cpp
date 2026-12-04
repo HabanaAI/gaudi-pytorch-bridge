@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025 Intel Corporation
+ * Copyright (c) 2025-2026 Intel Corporation
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -44,7 +44,7 @@ TEST(RecipeCacheUtils, combined_pid_mac_addr) {
   auto pid_mac = CacheVersion::combined_pid_mac_addr();
 
   // starts with PID
-  ASSERT_TRUE(pid_mac.find(std::to_string(getpid())) == 0);
+  ASSERT_TRUE(pid_mac.starts_with(std::to_string(getpid())));
   // MAC address should always be valid
   ASSERT_NE(pid_mac, std::to_string(getpid()) + "_000000000000");
   // length is PID + 1 underscore + 12 digits for MAC

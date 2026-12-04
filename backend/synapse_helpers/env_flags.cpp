@@ -112,7 +112,7 @@ static RT<T> getenv_numeric(
         [](unsigned char c) { return std::tolower(c); });
 
     const std::string hex_qual{"0x"};
-    if (envstr_lc.find(hex_qual) != 0 &&
+    if (!envstr_lc.starts_with(hex_qual) &&
         std::any_of(
             std::begin(envstr_lc), std::end(envstr_lc), [](unsigned char c) {
               return (c >= 'a' && c <= 'f');
@@ -323,7 +323,7 @@ static T parse_env_numeric(
       [](unsigned char c) { return std::tolower(c); });
 
   const std::string hex_qual{"0x"};
-  if (envstr_lc.find(hex_qual) != 0 &&
+  if (!envstr_lc.starts_with(hex_qual) &&
       std::any_of(
           std::begin(envstr_lc), std::end(envstr_lc), [](unsigned char c) {
             return (c >= 'a' && c <= 'f');

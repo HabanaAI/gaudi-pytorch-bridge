@@ -420,13 +420,15 @@ nlohmann::json CompilationStatistics::GetRanges(
 void CompilationStatistics::Serialize(std::ostream& os) const {
   using namespace serialization;
   serialize(os, path_);
-  serialize(os, step_);
+  serialize(os, step_.load());
 }
 
 CompilationStatistics::CompilationStatistics(std::istream& is) {
   using namespace serialization;
   deserialize(is, path_);
-  deserialize(is, step_);
+  uint64_t step{};
+  deserialize(is, step);
+  step_.store(step);
 
   if (path_.empty()) {
     return;

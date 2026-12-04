@@ -1,5 +1,5 @@
 ###############################################################################
-# Copyright (c) 2021-2025 Intel Corporation
+# Copyright (c) 2021-2026 Intel Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -117,6 +117,11 @@ def pass_fuse_view_chains(ctx: OptimizerContext) -> bool:
             as_strided_inputs = [input_tensor] + list(as_strided_args[1:])
             as_strided_result = fused_node.target(*as_strided_inputs)
             fill_propagated_tensor_metadata_to_node(as_strided_result, fused_node)
+            # Keep placement info of the replaced chain, pass_check_eager_fallbacks relies on it.
+            if "placement" in leaf_node.meta:
+                fused_node.meta["placement"] = leaf_node.meta["placement"]
+            if all(n.meta.get("eager_leaf_view", False) for n in chain):
+                fused_node.meta["eager_leaf_view"] = True
 
         leaf_node.replace_all_uses_with(fused_node)
         for node in reversed(chain):

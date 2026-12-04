@@ -1,5 +1,5 @@
 ###############################################################################
-# Copyright (c) 2021-2025 Intel Corporation
+# Copyright (c) 2021-2026 Intel Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,7 +13,6 @@
 # limitations under the License.
 ###############################################################################
 
-import habana_frameworks.torch.internal.bridge_config as bc
 import pytest
 import torch
 from test_utils import _is_simulator, compile_function_if_compile_mode
@@ -24,10 +23,6 @@ def detach_fn(inp_tensor):
 
 
 @pytest.mark.skipif(_is_simulator(), reason="high memory usage may couse problems on sim")
-@pytest.mark.skipif(
-    bc.get_pt_hpu_gpu_migration(),
-    reason="Test not suitable for GPU Migration functionality. Default 'inductor' backend is also mapped to 'hpu_backend'.",
-)
 def test_detach():
     G = 1024 * 1024 * 1024
     shape = [2 * G]

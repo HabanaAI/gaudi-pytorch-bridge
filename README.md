@@ -3,6 +3,12 @@
 Intel Gaudi PyTorch Bridge consists of several Python packages enabling Intel Gaudi
 functionality in PyTorch with minimal code changes.
 
+> [!NOTE]
+> This repository is a source mirror of Intel Gaudi software releases. GitHub Issues and
+> Pull Requests are not monitored, and external contributions are not reviewed or merged.
+> You are welcome to fork the project under the terms of its license. Supported Intel Gaudi
+> customers should contact their Intel representative for help.
+
 ## Repository Build
 
 This repository can be built as part of the Intel Gaudi software stack or as a standalone project. The instructions in this README focus on the standalone installation using the latest Intel Gaudi software release.

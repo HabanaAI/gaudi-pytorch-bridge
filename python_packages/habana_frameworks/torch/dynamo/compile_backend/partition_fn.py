@@ -19,8 +19,10 @@ import os
 
 from habana_frameworks.torch.dynamo.compile_backend import config as hpu_backend_config
 from habana_frameworks.torch.dynamo.utils import str_to_bool
+from habana_frameworks.torch.utils.version_checker import is_pytorch_older_than
 
 import torch
+import torch.utils._pytree as pytree
 from torch._dynamo.utils import count_calls
 from torch._functorch.partitioners import (
     default_partition,
@@ -108,9 +110,65 @@ def remove_unnecessary_alias(gm: torch.fx.GraphModule) -> torch.fx.GraphModule:
 
 
 def constant_fold_joint_graph(gm: torch.fx.GraphModule) -> torch.fx.GraphModule:
+    if is_pytorch_older_than("2.14"):
+        constant_fold_uniform_value(gm)
+        return gm
+
+    output_node = gm.graph.output_node()
+    outputs_before, _ = pytree.tree_flatten(output_node.args)
+    view_metas = {node: dict(node.meta) for node in gm.graph.nodes if is_view_node_wrapper(node)}
+
     constant_fold_uniform_value(gm)
 
+    restore_materialized_view_outputs(gm, outputs_before, view_metas)
     return gm
+
+
+def restore_materialized_view_outputs(
+    gm: torch.fx.GraphModule,
+    outputs_before: list,
+    view_metas: dict[torch.fx.Node, dict],
+) -> None:
+    """Re-materializes graph outputs that no-op removal turned into bare views.
+
+    Since PyTorch 2.14 inductor's remove_no_ops also drops identity ops with a scalar operand
+    (e.g. ``x.select(1, 1).add(0)``), so a computed output can be replaced by the view feeding it.
+    A view returned from the graph is eagerized by pass_eagerize_leaf_views, so such outputs get
+    a contiguous clone instead, as the removed op produced a fresh tensor.
+
+    Args:
+        gm: Joint graph module after constant folding.
+        outputs_before: Flattened output node args captured before constant folding.
+        view_metas: Copies of view nodes' meta captured before constant folding. remove_no_ops
+            overwrites the replacement's meta with the meta of the removed node.
+    """
+    output_node = gm.graph.output_node()
+    outputs_after, spec = pytree.tree_flatten(output_node.args)
+    if len(outputs_after) != len(outputs_before):
+        return
+
+    changed = False
+    for idx, (before, after) in enumerate(zip(outputs_before, outputs_after, strict=True)):
+        if before is after or not isinstance(before, torch.fx.Node) or after not in view_metas:
+            continue
+        if is_view_node_wrapper(before):
+            continue
+
+        with gm.graph.inserting_before(output_node):
+            clone = gm.graph.call_function(
+                torch.ops.aten.clone.default, (after,), {"memory_format": torch.contiguous_format}
+            )
+        # Copy the removed output's own meta: when several outputs fold to the same view, `after.meta` is
+        # already restored for the later ones and sharing it would describe the clone as the view.
+        clone.meta = dict(before.meta)
+        after.meta = view_metas[after]
+        outputs_after[idx] = clone
+        changed = True
+
+    if changed:
+        output_node.args = pytree.tree_unflatten(outputs_after, spec)
+        gm.graph.lint()
+        gm.recompile()
 
 
 def find_reusable_inputs_of_bwd(

@@ -13,7 +13,7 @@
 # limitations under the License.
 ###############################################################################
 
-set(CXX_STANDARD 17)
+set(CXX_STANDARD 20)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Set RPATH to point to the main lib directory where shared libraries are installed

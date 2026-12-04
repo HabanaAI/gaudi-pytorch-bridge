@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2021-2025 Intel Corporation
+ * Copyright (c) 2021-2026 Intel Corporation
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -157,7 +157,7 @@ void debug_log_internal_tensor(
     Args... args) {
   PT_BRIDGE_DEBUG(
       fmt::format(
-          format_string,
+          fmt::runtime(format_string),
           habana_helpers::detail::InternalFormatter<Args>::format(
               tensor, args)...));
 }

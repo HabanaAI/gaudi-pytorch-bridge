@@ -1,5 +1,5 @@
 ###############################################################################
-# Copyright (c) 2025 Intel Corporation
+# Copyright (c) 2025-2026 Intel Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -41,7 +41,11 @@ def test_fallback_ops_list():
 
 
 def test_unsupported_dtype():
-    fn = compile_function_if_compile_mode(torch.permute)
+    # The add keeps permute from being a graph-output leaf view, which is eagerized on purpose since torch 2.14.
+    def fn(input, dims):
+        return torch.permute(input, dims) + 1
+
+    fn = compile_function_if_compile_mode(fn)
 
     shape = (2, 3, 4, 5)
     input = torch.randint(0, 10, shape, dtype=torch.long).to("hpu")

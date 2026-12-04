@@ -25,6 +25,7 @@ import habana_frameworks.autoload
 
 habana_frameworks.autoload.is_loaded = True
 
+from habana_frameworks.torch.utils import plugin_variant
 from habana_frameworks.torch.utils.internal import is_lazy
 from packaging.version import Version
 
@@ -44,37 +45,31 @@ with open(REQUIRED_VERSION_FILE_PATH) as req_ver_file:
     compile_time_ver = Version(req_ver_file.read())
 
 run_time_ver = Version(torch.__version__)
-is_torch_fork = run_time_ver.local is not None and (
-    run_time_ver.local.startswith("git") or run_time_ver.local.startswith("hpu")
-)
-is_upstream_cpu = run_time_ver.local is None or "cpu" in run_time_ver.local
-
-if not is_torch_fork and not is_upstream_cpu:
-    raise AssertionError(f"Current PyTorch version {run_time_ver} is detected as neither HPU fork nor CPU upstream.")
+plugin_variant.check_cpu_build(torch.__version__)
 
 if not (run_time_ver.major == compile_time_ver.major and run_time_ver.minor == compile_time_ver.minor):
     raise AssertionError(
         f"Compile-time major/minor PyTorch version {compile_time_ver} differs from run-time {run_time_ver}."
     )
 
-if is_lazy() and is_upstream_cpu:
-    raise AssertionError(f"Upstream PyTorch version {run_time_ver} is not supported in Lazy mode.")
-
-lib_to_load = "libhabana_pytorch{}_plugin{}.so".format("" if is_lazy() else "2", "" if is_torch_fork else ".upstream")
+# A "+hpu" local version marks the Habana PyTorch fork; otherwise the TensorImpl layout of the running torch
+# tells the fork and upstream PyTorch apart (see plugin_variant)
 libdir = os.path.join(os.path.dirname(__file__), "lib")
-libpath = os.path.join(libdir, lib_to_load)
-if not os.path.exists(libpath):
-    if is_torch_fork and os.path.exists(os.path.join(libdir, "libhabana_pytorch2_plugin.upstream.so")):
-        raise AssertionError(
-            f"{libpath} not found. This version of habana-torch-plugin only supports PyTorch upstream but {run_time_ver} is installed."
-        )
-    elif is_upstream_cpu and os.path.exists(os.path.join(libdir, "libhabana_pytorch2_plugin.so")):
-        raise AssertionError(
-            f"{libpath} not found. This version of habana-torch-plugin only supports PyTorch fork but {run_time_ver} is installed."
-        )
-    else:
-        raise AssertionError(f"{libpath} not found.")
+recorded_vtable_sizes = plugin_variant.read_recorded_vtable_sizes(libdir)
+selected_variant, variant_warning = plugin_variant.select_plugin_variant(
+    torch.__version__,
+    is_lazy(),
+    plugin_variant.get_tensorimpl_vtable_size() if recorded_vtable_sizes else None,
+    recorded_vtable_sizes,
+    set(os.listdir(libdir)) if os.path.isdir(libdir) else set(),
+)
+if variant_warning:
+    warnings.warn(variant_warning)
+is_torch_fork = selected_variant == plugin_variant.FORK
+is_upstream_cpu = not is_torch_fork
 
+lib_to_load = plugin_variant.plugin_lib_name(selected_variant, is_lazy())
+libpath = os.path.join(libdir, lib_to_load)
 ctypes.CDLL(libpath, ctypes.RTLD_GLOBAL)
 
 import habana_frameworks.torch.activity_profiler
@@ -82,16 +77,6 @@ import habana_frameworks.torch.core
 import habana_frameworks.torch.distributed.hccl
 import habana_frameworks.torch.hpu
 import habana_frameworks.torch.hw_utilization_metric
-import habana_frameworks.torch.internal.bridge_config as bc
-
-if bc.get_pt_hpu_gpu_migration():
-    try:
-        import habana_frameworks.torch.gpu_migration
-    except ImportError:
-        warnings.warn(
-            "ImportError: no module named habana_frameworks.torch.gpu_migration. "
-            "Check if GPU Migration Toolkit package is installed. "
-        )
 
 try:
     from habana_frameworks.torch.version import __version__, version

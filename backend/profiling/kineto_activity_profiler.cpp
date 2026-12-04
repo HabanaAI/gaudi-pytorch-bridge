@@ -58,7 +58,7 @@ std::string toString(std::string_view str) {
 //------------------------------------------------------------------------------
 
 bool startsWith(std::string_view s, std::string_view p) noexcept {
-  return s.size() >= p.size() && s.compare(0, p.size(), p) == 0;
+  return s.starts_with(p);
 }
 
 const habana::profile::LinkSpec* findSpec(std::string_view name) noexcept {

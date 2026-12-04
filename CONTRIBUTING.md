@@ -1,6 +1,7 @@
 # Contributing to pytorch-integration
 In order to introduce any changes to the code present in this repository please fork it.
-Any external pull requests won't be reviewed and merged.
+Any external pull requests won't be reviewed and merged, and GitHub Issues are not monitored.
+Supported Intel Gaudi customers should contact their Intel representative for help.
 
 ## Python linters
 In order to maintain standardized code formatting and early error detection below linters are used:

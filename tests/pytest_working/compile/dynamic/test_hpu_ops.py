@@ -1,5 +1,5 @@
 ###############################################################################
-# Copyright (c) 2021-2025 Intel Corporation
+# Copyright (c) 2021-2026 Intel Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -956,10 +956,6 @@ def test_graph_pipelining():
         assert torch.allclose(h_result.to("cpu"), result, atol=0.001, rtol=0.001)
 
 
-@pytest.mark.skipif(
-    bc.get_pt_hpu_gpu_migration(),
-    reason="Test not suitable for GPU Migration functionality. Default 'inductor' backend is also mapped to 'hpu_backend'.",
-)
 def test_graph_BatchNorm_pipelining():
     input = [
         (2, 3, 4, 4),

@@ -857,11 +857,6 @@ PT_ENABLE_COMM_GROUP_CACHE:
 deepspeed and MDS creates the same process groups internally individaully.\n
 This flag is to prevent duplication of communication group."
 
-PT_HPU_GPU_MIGRATION:
-  type: bool
-  default: false
-  doc: "Option to enable GPU Migration Toolkit"
-
 PT_HPU_ENABLE_COLLECTIVE_VIEW_FUSE:
   type: bool
   default: true

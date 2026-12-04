@@ -453,6 +453,140 @@ def test_mixture_of_experts_int4_fused_weights(
 
 
 # ---------------------------------------------------------------------------
+# Test: fused, NON-GATED (is_gated=False), e.g. Nemotron-H squared-ReLU
+# ---------------------------------------------------------------------------
+# Non-gated experts have a single I-wide up-projection and apply the activation
+# directly, with no gate/up split and no elementwise multiply:
+#     y = w3(act(w1 x))
+# w12 is then w1 alone (ffn_dim rows), NOT cat(w1, w2).
+
+
+class NonGatedExpertMLP(torch.nn.Module):
+    def __init__(self, w1, w3, activation):
+        super().__init__()
+        self.w1 = w1  # up-projection (hidden_dim, ffn_dim)
+        self.w3 = w3  # down-projection (ffn_dim, hidden_dim)
+        activation_functions = {"silu": F.silu, "relu2": lambda x: F.relu(x) ** 2}
+        self.activation_fn = activation_functions[activation]
+
+    def forward(self, hidden_states):
+        return torch.matmul(self.activation_fn(torch.matmul(hidden_states, self.w1)), self.w3)
+
+
+class NonGatedMoeBlock(torch.nn.Module):
+    def __init__(self, hidden_dim, num_experts, w1_list, w3_list, activation):
+        super().__init__()
+        self.hidden_dim = hidden_dim
+        self.num_experts = num_experts
+        self.experts = torch.nn.ModuleList(
+            [NonGatedExpertMLP(w1_list[i], w3_list[i], activation) for i in range(num_experts)]
+        )
+
+    def forward(self, hidden_states, selected_experts, routing_weights):
+        final_hidden_states = torch.zeros_like(hidden_states)
+        expert_mask = F.one_hot(selected_experts, num_classes=self.num_experts).permute(2, 1, 0)
+        for expert_idx in range(self.num_experts):
+            idx, top_x = torch.where(expert_mask[expert_idx])
+            current_state = hidden_states[None, top_x].reshape(-1, self.hidden_dim)
+            current_hidden_states = self.experts[expert_idx](current_state) * routing_weights[top_x, idx, None]
+            final_hidden_states.index_add_(0, top_x, current_hidden_states.to(hidden_states.dtype))
+        return final_hidden_states.reshape(hidden_states.size())
+
+
+# @pytest.mark.skipif(_is_simulator(), reason="Mixture of experts takes too long on sim")
+@pytest.mark.skipif(is_pytest_mode_eager(), reason="int4 op not supported in eager mode (frontend_blocklist)")
+@pytest.mark.parametrize("activation", ["silu", "relu2"])
+@pytest.mark.parametrize("hidden_dim", HIDDEN_DIMS)
+@pytest.mark.parametrize("ffn_dim", FFN_DIMS)
+@pytest.mark.parametrize("num_experts", NUM_EXPERTS)
+@pytest.mark.parametrize("num_tokens", NUM_TOKENS)
+@pytest.mark.parametrize("permuted_weights", PERMUTED_WEIGHTS)
+@pytest.mark.parametrize("group_size", [32], ids=["gs32"])
+@pytest.mark.parametrize("is_signed", [True, False], ids=["si4", "ui4"])
+@pytest.mark.parametrize("with_zero_point", [True, False], ids=["zp", "nozp"])
+@pytest.mark.parametrize("chunk_size, total_experts", [(0, 0), (4, 8)])
+def test_mixture_of_experts_int4_fused_weights_non_gated(
+    permuted_weights,
+    num_tokens,
+    num_experts,
+    activation,
+    hidden_dim,
+    ffn_dim,
+    group_size,
+    is_signed,
+    with_zero_point,
+    chunk_size,
+    total_experts,
+):
+    """Test hpu::mixture_of_experts.int4_fused_weights with is_gated=False."""
+    if activation == "relu2" and not is_pytest_mode_compile():
+        pytest.skip("relu2 supported only in compile mode")
+
+    hidden_states = torch.randn((num_tokens, hidden_dim), dtype=torch.bfloat16)
+    router_weights_all = torch.randn((num_tokens, num_experts), dtype=torch.bfloat16)
+    router_weights, expert_routing_table = torch.topk(router_weights_all, 2)
+
+    w1_cpu = [torch.randn((hidden_dim, ffn_dim), dtype=torch.bfloat16) for _ in range(num_experts)]
+    w3_cpu = [torch.randn((ffn_dim, hidden_dim), dtype=torch.bfloat16) for _ in range(num_experts)]
+
+    # permuted layout: the non-gated w12 is w1 alone -> (ffn_dim, hidden_dim)
+    w12_t = [w.t().contiguous() for w in w1_cpu]
+    w3_t = [w.t().contiguous() for w in w3_cpu]  # (hidden_dim, ffn_dim)
+
+    w12_p, s12, z12 = quantize_int4(w12_t, group_size, is_signed, with_zero_point)
+    w3_p, s3, z3 = quantize_int4(w3_t, group_size, is_signed, with_zero_point)
+
+    cols_w12, cols_w3 = hidden_dim, ffn_dim
+    w1_ref = [
+        dequantize_int4_weight(w12_p[i], s12[i], z12[i] if z12 else None, cols_w12, group_size, is_signed)
+        .t()
+        .contiguous()
+        for i in range(num_experts)
+    ]
+    w3_ref = [
+        dequantize_int4_weight(w3_p[i], s3[i], z3[i] if z3 else None, cols_w3, group_size, is_signed).t().contiguous()
+        for i in range(num_experts)
+    ]
+
+    ref = NonGatedMoeBlock(hidden_dim, num_experts, w1_ref, w3_ref, activation)
+    with torch.no_grad():
+        result_cpu = ref(hidden_states, expert_routing_table, router_weights)
+
+    fn = compile_function_if_compile_mode(torch.ops.hpu.mixture_of_experts.int4_fused_weights)
+
+    def call_moe_fn():
+        return fn(
+            hidden_states.to(hpu),
+            expert_routing_table.to(hpu),
+            router_weights.to(hpu),
+            w12_p,  # single I-wide up-projection, not cat(gate, up)
+            w3_p,
+            s12,
+            s3,
+            z12,
+            z3,
+            permuted_weights=permuted_weights,
+            activation=activation,
+            experts_min=0,
+            experts_max=num_experts - 1,
+            is_signed=is_signed,
+            is_gated=False,
+            chunk_size=chunk_size,
+            total_experts=total_experts,
+        )
+
+    with torch.inference_mode():
+        result_hpu = call_moe_fn()
+
+    assert result_hpu.dtype == torch.bfloat16
+    assert result_hpu.shape == result_cpu.shape
+    check_using_cosine_similarity(result_hpu, result_cpu, 0.9)
+
+    if is_pytest_mode_compile():
+        check_ops_executed_in_jit_ir("mixture_of_experts")
+
+
+# ---------------------------------------------------------------------------
 # Test: output dtype and shape contract (smoke test)
 # ---------------------------------------------------------------------------
 

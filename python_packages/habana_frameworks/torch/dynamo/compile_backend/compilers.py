@@ -23,8 +23,9 @@ from habana_frameworks.torch.dynamo.debug_utils.graph_repro_utils import (
     map_hpu_backend_config_snapshot_to_dict,
     store_fx_graph_as_code,
 )
-from habana_frameworks.torch.dynamo.debug_utils.logger import log_function_start_end
+from habana_frameworks.torch.dynamo.debug_utils.logger import get_compile_backend_logger, log_function_start_end
 from habana_frameworks.torch.dynamo.utils import str_to_bool
+from habana_frameworks.torch.utils.version_checker import is_pytorch_at_least
 
 import torch
 from torch._dynamo.utils import detect_fake_mode
@@ -36,6 +37,9 @@ from .internal import (
     optimize_pre_placement,
     partition_module,
 )
+from .random_utils import is_backward_checkpoint_op
+
+logger = get_compile_backend_logger()
 
 
 def _gen_graph_name():
@@ -57,6 +61,79 @@ def copy_graph_if_backward(original_graph_module, is_backward):
     graph_module = copy.deepcopy(original_graph_module) if is_backward else original_graph_module
 
     return graph_module
+
+
+def _is_rng_state_placeholder(node: torch.fx.Node) -> bool:
+    """Returns whether a placeholder is the RNG state consumed by a checkpointed random op in backward."""
+    return any(is_backward_checkpoint_op(user) and user.args[0] is node for user in node.users)
+
+
+def bind_tensor_only_size_symbols(
+    graph_module: torch.fx.GraphModule, example_inputs: list
+) -> tuple[list, list[tuple[int, int]]]:
+    """Adds SymInt placeholders for size symbols that are bound only by tensor dimensions.
+
+    Since PyTorch 2.14 the AOTAutograd partitioner keys backward SymInt bindings by the
+    unreplaced placeholder symbol, so a backward graph may receive only tensors (e.g.
+    ``tangents_1: f32[s0]``) without the SymInt input that binds ``s0``. The HPU recipe
+    resolves symbol values exclusively from SymInt graph inputs, so such a symbol stays
+    unresolved at launch. Prepending a SymInt placeholder per such symbol restores the
+    graph signature produced by earlier PyTorch versions.
+
+    RNG-state placeholders (first argument of ``run_with_rng_state``, inserted by activation
+    checkpointing) are never used as size sources: their fake metadata is the CPU generator
+    state (e.g. ``u8[s0]``), which does not describe the runtime HPU seed tensor (0-dim).
+
+    Args:
+        graph_module: Graph to update in place.
+        example_inputs: Example inputs matching the current graph placeholders.
+
+    Returns:
+        Example inputs extended with the new SymInt values, and the ``(input_index, dim)``
+        pairs from which each new input is read at runtime, in placeholder order.
+    """
+    placeholders = list(graph_module.graph.find_nodes(op="placeholder"))
+    bound_symbols = set()
+    for node in placeholders:
+        val = node.meta.get("val")
+        if isinstance(val, torch.SymInt) and val.node.expr.is_Symbol:
+            bound_symbols.add(val.node.expr)
+
+    new_sym_sizes = []
+    size_sources = []
+    compound_sizes = []
+    for input_idx, node in enumerate(placeholders):
+        val = node.meta.get("val")
+        if not isinstance(val, torch.Tensor) or _is_rng_state_placeholder(node):
+            continue
+        for dim, size in enumerate(val.size()):
+            if not isinstance(size, torch.SymInt):
+                continue
+            if not size.node.expr.is_Symbol:
+                compound_sizes.append((node.name, dim, size.node.expr))
+            elif size.node.expr not in bound_symbols:
+                bound_symbols.add(size.node.expr)
+                new_sym_sizes.append(size)
+                size_sources.append((input_idx, dim))
+
+    # Symbols appearing only inside expressions (e.g. ``2*s0``) cannot be read directly from a tensor dimension
+    for name, dim, expr in compound_sizes:
+        unbound = expr.free_symbols - bound_symbols
+        if unbound:
+            logger.warn(
+                f"Backward graph input {name} dim {dim} has size {expr} with symbols {sorted(map(str, unbound))} "
+                "not bound by any SymInt input; the HPU recipe may fail to resolve them"
+            )
+
+    if not new_sym_sizes:
+        return example_inputs, size_sources
+
+    with graph_module.graph.inserting_before(placeholders[0]):
+        for size in new_sym_sizes:
+            graph_module.graph.placeholder(f"sym_{size.node.expr}").meta["val"] = size
+    graph_module.recompile()
+
+    return new_sym_sizes + list(example_inputs), size_sources
 
 
 @log_function_start_end
@@ -139,6 +216,10 @@ def hpu_compiler_inner(
     """
     graph_module = copy_graph_if_backward(graph_module_org, is_backward)
 
+    size_sources = []
+    if is_backward and is_pytorch_at_least("2.14"):
+        example_inputs, size_sources = bind_tensor_only_size_symbols(graph_module, example_inputs)
+
     if not is_training and str_to_bool(os.environ.get("PT_HPU_USE_FUSE_SDPA_PASS", "False")):
         # optimize the module before partitioning it
         # we will fuse the attention module here
@@ -178,14 +259,24 @@ def hpu_compiler_inner(
 
     # Return the module in boxed format required by AOT Autograd.
     if not hpu_backend_config.use_boxed_input:
-        return functorch.compile.make_boxed_func(graph_module.forward)
+        boxed_function = functorch.compile.make_boxed_func(graph_module.forward)
     else:
 
-        def wrapper(args: list):
+        def boxed_function(args: list):
             return graph_module.forward(args)
 
-        wrapper._boxed_call = True
-        return wrapper
+        boxed_function._boxed_call = True
+
+    if not size_sources:
+        return boxed_function
+
+    def wrapper(args: list):
+        # Feed the SymInt placeholders added by bind_tensor_only_size_symbols
+        args[:0] = [args[input_idx].size(dim) for input_idx, dim in size_sources]
+        return boxed_function(args)
+
+    wrapper._boxed_call = True
+    return wrapper
 
 
 def hpu_training_compiler_fw(graph_module: torch.fx.GraphModule, example_inputs: list[torch.Tensor]):

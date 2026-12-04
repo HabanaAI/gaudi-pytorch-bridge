@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2021-2025 Intel Corporation
+ * Copyright (c) 2021-2026 Intel Corporation
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -159,7 +159,7 @@ struct SchemaParser {
     // and so shouldn't be used as an overload name
     // also disallow dunder attribute names to be overload names
     bool is_a_valid_overload_name =
-        (overload_name != "default") && (overload_name.rfind("__", 0) != 0);
+        (overload_name != "default") && !overload_name.starts_with("__");
     HABANA_ASSERT(
         is_a_valid_overload_name,
         overload_name,

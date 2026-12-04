@@ -13,14 +13,18 @@
 # limitations under the License.
 ###############################################################################
 
+import operator
+
 import habana_frameworks.torch.internal.bridge_config as bc
 from habana_frameworks.torch.dynamo.compile_backend import config as hpu_backend_config
 from habana_frameworks.torch.dynamo.debug_utils.logger import get_compile_backend_logger
+from habana_frameworks.torch.utils.version_checker import is_pytorch_at_least
 
 import torch
 import torch.fx
 from torch.fx.experimental.proxy_tensor import py_sym_types
 
+from ._helpers import is_view_node
 from ._shared_layer_C import shared_layer_validation
 from .random_utils import HABANA_RANDOM_OPS
 
@@ -313,6 +317,32 @@ def check_for_default_fallback(op_name, node, is_dynamic=False):
     return False, ""
 
 
+def is_graph_output_leaf_view(node: torch.fx.Node) -> bool:
+    """Checks whether a node is a view op that reaches graph outputs only through other views.
+
+    Since torch 2.14 dynamo traces view attributes (e.g. ``x.T``) as aten ops, so a view
+    of a graph input can be returned straight from the graph instead of being rebuilt
+    from its source outside of it. Mirrors the chains eagerized by pass_eagerize_leaf_views,
+    including ``getitem`` on a view op output (e.g. ``split``).
+
+    Args:
+        node: FX node to check.
+
+    Returns:
+        True if the node is a view op (or a getitem of one) and every path from it ends in
+        an output node through view ops only.
+    """
+    is_getitem_of_view = (
+        node.op == "call_function"
+        and node.target is operator.getitem
+        and isinstance(node.args[0], torch.fx.Node)
+        and is_view_node(node.args[0])
+    )
+    if not (is_view_node(node) or is_getitem_of_view):
+        return False
+    return len(node.users) > 0 and all(user.op == "output" or is_graph_output_leaf_view(user) for user in node.users)
+
+
 def is_eager_fallback_required(node: torch.fx.Node, is_dynamic=False) -> bool:
     """
     This function is supposed to ask shared layer whether specific
@@ -341,7 +371,11 @@ def is_eager_fallback_required(node: torch.fx.Node, is_dynamic=False) -> bool:
 
         fallback_log = f"Node: {node} requires fallback: {do_fallback}"
         logger.debug(fallback_log)
-        if not (hpu_backend_config.use_eager_fallback or do_fallback is False):
+        if do_fallback and is_pytorch_at_least("2.14") and is_graph_output_leaf_view(node):
+            # A view chain feeding only graph outputs is eagerized anyway by pass_eagerize_leaf_views,
+            # so its own fallback is intentional; see pass_check_eager_fallbacks.
+            node.meta["eager_leaf_view"] = True
+        elif not (hpu_backend_config.use_eager_fallback or do_fallback is False):
             raise AssertionError(fallback_log)
 
         return do_fallback

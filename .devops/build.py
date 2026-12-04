@@ -145,17 +145,7 @@ default_job_count = len(os.sched_getaffinity(0))
 
 
 def get_release_version():
-    ver_str = []
-    with open(os.path.join(os.getenv("SPECS_EXT_ROOT"), "version.h")) as file:
-        for line in file:
-            if "HL_DRIVER_MAJOR" in line or "HL_DRIVER_MINOR" in line or "HL_DRIVER_PATCHLEVEL" in line:
-                ver_str += [s for s in line.split() if s.isdigit()]
-    if not ver_str:
-        raise Exception("Could not retrieve version")
-    if len(ver_str) < 3:
-        raise Exception(f"Version table too small. Something was not retrieved: {ver_str}")
-
-    return ".".join(ver_str)
+    return "1.24.3"
 
 
 def get_supported_python_version(candidate: str, supported_list: Iterable[str | Version]) -> str | Version | None:

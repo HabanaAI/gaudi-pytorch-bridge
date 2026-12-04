@@ -51,7 +51,9 @@ include(CMakeDependentOption)
 project(habana_pytorch_plugin LANGUAGES CXX)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
+# No C++20 modules are used; skip clang-scan-deps, which would also need generated headers up front.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option(SANITIZER "build sanitizer configuration" OFF)
 cmake_dependent_option(THREAD_SANITIZER "build thread sanitizer configuration" OFF "NOT SANITIZER" OFF)
@@ -101,6 +103,25 @@ set(CMAKE_CONFIGURABLE_FILE_CONTENT "${Torch_VERSION_MAJOR}.${Torch_VERSION_MINO
 configure_file("${CMAKE_ROOT}/Modules/CMakeConfigurableFile.in"
                "${PROJECT_SOURCE_DIR}/python_packages/habana_frameworks/torch/required_version.txt" @ONLY)
 unset(CMAKE_CONFIGURABLE_FILE_CONTENT)
+
+# habana_frameworks.torch compares this with the running torch, so it never loads a variant built for another
+# c10::TensorImpl layout
+include(TorchAbi)
+get_tensorimpl_vtable_size("${c10_LIBRARY}" tensorimpl_vtable_size)
+if(NOT tensorimpl_vtable_size)
+  message(FATAL_ERROR "Cannot read the c10::TensorImpl vtable size from ${c10_LIBRARY}")
+endif()
+set_property(
+  DIRECTORY
+  APPEND
+  PROPERTY CMAKE_CONFIGURE_DEPENDS "${c10_LIBRARY}")
+if(UPSTREAM_COMPILE)
+  set(tensorimpl_vtable_size_file "${CMAKE_BINARY_DIR}/tensorimpl_vtable_size.upstream.txt")
+else()
+  set(tensorimpl_vtable_size_file "${CMAKE_BINARY_DIR}/tensorimpl_vtable_size.txt")
+endif()
+file(CONFIGURE OUTPUT "${tensorimpl_vtable_size_file}" CONTENT "${tensorimpl_vtable_size}\n")
+install(FILES "${tensorimpl_vtable_size_file}" DESTINATION habana_torch_plugin/lib)
 
 include(Targets)
 
@@ -236,7 +257,7 @@ add_habana_library(
   habana_lazy/permute_tensors.cpp
   habana_lazy/user_custom_op_frontend.cpp)
 
-target_compile_features(habana_pytorch_plugin PRIVATE cxx_std_17)
+target_compile_features(habana_pytorch_plugin PRIVATE cxx_std_20)
 
 # Disable clang-tidy checks for lazy mode
 set_target_properties(habana_pytorch_plugin PROPERTIES CXX_CLANG_TIDY "")
@@ -280,7 +301,7 @@ add_habana_library(
 
 target_include_directories(habana_pytorch2_plugin PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/pytorch_helpers
                                                           ${CMAKE_BINARY_DIR})
-target_compile_features(habana_pytorch2_plugin PRIVATE cxx_std_17)
+target_compile_features(habana_pytorch2_plugin PRIVATE cxx_std_20)
 
 target_link_libraries(
   habana_pytorch2_plugin

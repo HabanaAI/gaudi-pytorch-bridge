@@ -1,5 +1,5 @@
 ###############################################################################
-# Copyright (c) 2021-2025 Intel Corporation
+# Copyright (c) 2021-2026 Intel Corporation
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -86,6 +86,9 @@ def batch_as_strided(graph_module: torch.fx.GraphModule, current_batch_as_stride
                 torch.ops.hpu.batch_as_strided, (bas_input_nodes, bas_shapes, bas_strides, bas_offsets)
             )
             batch_as_strided_node.meta["placement"] = "eager"
+            # Keep the intentional-eager exemption (see pass_check_eager_fallbacks) only if every batched view has it.
+            if all(node.meta.get("eager_leaf_view", False) for node in partition_nodes):
+                batch_as_strided_node.meta["eager_leaf_view"] = True
             bas_input_tensors = [node.meta["val"] for node in bas_input_nodes]
             bas_result = batch_as_strided_node.target(bas_input_tensors, bas_shapes, bas_strides, bas_offsets)
 
